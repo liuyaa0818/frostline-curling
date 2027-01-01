@@ -25,13 +25,13 @@ function houseValue(stones, team) {
 
 // Choose a shot: try a spread of lines, weights and curls, keep the best
 // simulated outcome, then add human error so the rival is beatable.
-export function planAiShot(stones, team, stonesLeft, rng = Math.random) {
+export function planAiShot(stones, team, stonesLeft, rng = Math.random, skill = 0.55) {
   const standing = scoreEnd(stones);
   const lastStone = stonesLeft === 1;
   let best = null;
   for (const curlDir of [-1, 1]) {
-    for (let aimY = -7; aimY <= 7; aimY += 1.4) {
-      for (let power = 13; power <= 22.5; power += 1.15) {
+    for (let aimY = -7.5; aimY <= 7.5; aimY += skill < 0.4 ? 0.75 : 1.1) {
+      for (let power = 12.6; power <= 23; power += skill < 0.4 ? 0.55 : 0.85) {
         const angle = Math.atan2(aimY, SHEET.houseX - SHEET.hackX);
         const sim = simulateShot(stones, team, angle, power, curlDir);
         // Slight weight penalty: a draw that stays in play beats a wild peel.
@@ -41,11 +41,17 @@ export function planAiShot(stones, team, stonesLeft, rng = Math.random) {
       }
     }
   }
-  const skill = 0.55; // lower is sharper; tuned so draws usually land in play
+  // Intent naming for the skip's callout: a soft draw that stops
+  // touching the shot rock is a freeze; heavy weight is a peel.
+  const rivalShot = stones.filter((st) => !st.out && st.team !== team)
+    .sort((a, b) => Math.hypot(a.x - SHEET.houseX, a.y) - Math.hypot(b.x - SHEET.houseX, b.y))[0];
+  const freeze = rivalShot && best.power < 17.6
+    && Math.hypot(rivalShot.x - SHEET.houseX, rivalShot.y) < SHEET.houseR;
   return {
-    angle: best.angle + jitter(rng, 0.0045 * skill * 2),
-    power: best.power + jitter(rng, 0.55 * skill),
+    angle: best.angle + jitter(rng, 0.009 * skill),
+    power: best.power + jitter(rng, 0.6 * skill),
     curlDir: best.curlDir,
-    intent: best.power > 18.2 ? 'take-out' : best.power < 14.8 ? 'guard' : 'draw',
+    intent: best.power > 20.4 ? 'peel' : best.power > 18.2 ? 'take-out'
+      : best.power < 14.8 ? 'guard' : freeze ? 'freeze' : 'draw',
   };
 }

@@ -48,3 +48,36 @@ export function chime(win) {
     osc.start(t); osc.stop(t + 0.55);
   });
 }
+// Delivery whoosh as the stone leaves the hack.
+export function whoosh() {
+  if (!ctx) return;
+  const osc = ctx.createOscillator(), gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(320, ctx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(90, ctx.currentTime + 0.35);
+  gain.gain.setValueAtTime(0.1, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start(); osc.stop(ctx.currentTime + 0.42);
+}
+// Glassy ping when a stone crosses the Frostline seam.
+export function seamPing() {
+  if (!ctx) return;
+  [1568, 2093].forEach((f, i) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    const t = ctx.currentTime + i * 0.07;
+    osc.type = 'sine'; osc.frequency.value = f;
+    gain.gain.setValueAtTime(0.07, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.5);
+  });
+}
+// Crowd swell when an end is scored.
+export function cheer(big) {
+  if (!ctx || !rumbleGain) return;
+  const t = ctx.currentTime;
+  rumbleGain.gain.cancelScheduledValues(t);
+  rumbleGain.gain.setValueAtTime(big ? 0.2 : 0.11, t);
+  rumbleGain.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+}

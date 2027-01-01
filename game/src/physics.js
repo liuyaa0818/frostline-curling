@@ -1,9 +1,9 @@
 // Stone physics: sliding friction, curl that grows as a stone slows,
 // sweeping that straightens and extends the line, elastic take-outs.
-import { SHEET, PHYSICS } from './config.js';
+import { SHEET, PHYSICS, SEAM } from './config.js';
 
 export function makeStone(team, x, y) {
-  return { team, x, y, vx: 0, vy: 0, spin: 0, angle: 0, moving: false, out: false, trail: [] };
+  return { team, x, y, vx: 0, vy: 0, spin: 0, angle: 0, moving: false, out: false, trail: [], hit: false, seamed: false };
 }
 export function deliver(stone, angle, power, curlDir) {
   stone.vx = Math.cos(angle) * power;
@@ -32,8 +32,17 @@ export function stepStones(stones, dt, sweeping) {
     const sp2 = speedOf(s) || 1;
     s.vx = (s.vx / sp2) * next;
     s.vy = (s.vy / sp2) * next;
+    const prevX = s.x;
     s.x += s.vx * dt;
     s.y += s.vy * dt;
+    // Frostline seam: crossing the glowing crack kicks the stone a
+    // touch sideways (toward its curl); sweeping hard dampens it.
+    const seamX = SEAM.x + Math.sin(s.y * SEAM.wave) * SEAM.amp;
+    if (!s.seamed && prevX < seamX && s.x >= seamX && speed > 3) {
+      s.seamed = true;
+      s.vy += s.spin * SEAM.nudge * (sweeping ? 0.35 : 1);
+      events.push({ type: 'seam', stone: s, x: s.x, y: s.y });
+    }
     s.angle += s.spin * dt * 1.6;
     s.trail.push([s.x, s.y]);
     if (s.trail.length > 90) s.trail.shift();
@@ -60,6 +69,7 @@ export function stepStones(stones, dt, sweeping) {
       b.vx += impulse * nx; b.vy += impulse * ny;
       a.moving = speedOf(a) >= PHYSICS.stopSpeed;
       b.moving = speedOf(b) >= PHYSICS.stopSpeed;
+      a.hit = true; b.hit = true;
       events.push({ type: 'hit', power: rel, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
   }

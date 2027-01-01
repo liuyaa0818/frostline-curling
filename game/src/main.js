@@ -1,12 +1,12 @@
 // Frostline Curling — match flow: aim, weight, delivery, sweeping,
 // the rival skip's reply, end scoring, hammer and the final result.
-import { SHEET, TEAMS, MATCH, PHYSICS, VIEW } from './config.js';
+import { SHEET, TEAMS, MATCH, PHYSICS, VIEW, DIFFICULTIES } from './config.js';
 import { makeStone, deliver, stepStones, anyMoving, simulateShot, scoreEnd, shotName, speedOf } from './physics.js';
 import { planAiShot } from './ai.js';
-import { ensureAudio, setRumble, setSweep, clack, chime } from './audio.js';
+import { ensureAudio, setRumble, setSweep, clack, chime, whoosh, seamPing, cheer } from './audio.js';
 import {
-  drawArena, drawIce, drawStone, drawBrushTrail, drawAimGuide,
-  drawTopBar, drawScoreboard, drawPowerMeter, drawBanner,
+  drawArena, drawIce, drawStone, drawBrushTrail, drawAimGuide, drawParticles,
+  drawTopBar, drawScoreboard, drawPowerMeter, drawSweepMeter, drawBanner, drawCallout,
 } from './render.js';
 
 const canvas = document.getElementById('rink');
@@ -24,8 +24,18 @@ const state = {
   sweeping: false, mouseDown: false, keys: new Set(),
   active: null, aiPlan: null, aiTimer: 0, bannerTimer: 0, endResult: null,
   message: 'Click to start the match', hint: 'Mouse aims · hold to charge weight · Q/E curl',
-  time: 0,
+  time: 0, particles: [], callout: '', calloutTeam: 1, calloutTimer: 0,
+  difficulty: 1, difficultyLabel: 'PROVINCIAL · press 1/2/3 on title',
 };
+function spawnParticles(x, y, n, color, spread = 1.6, size = 2.6) {
+  for (let i = 0; i < n; i++) {
+    const a = rng() * Math.PI * 2, v = (0.4 + rng()) * spread;
+    state.particles.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+      life: 0.5 + rng() * 0.7, maxLife: 1.1, color, size: size * (0.6 + rng() * 0.8),
+    });
+  }
+}
 function resetMatch() {
   Object.assign(state, {
     phase: 'aim', end: 1, hammer: 0, totals: [0, 0], endScores: [],
@@ -53,8 +63,10 @@ function nextTurn() {
   } else {
     state.phase = 'aiWait';
     state.aiTimer = 1.1;
-    state.aiPlan = planAiShot(state.stones, 1, MATCH.stonesPerEnd - state.thrown[1], rng);
+    state.aiPlan = planAiShot(state.stones, 1, MATCH.stonesPerEnd - state.thrown[1], rng, DIFFICULTIES[state.difficulty].skill);
     state.message = `Rival skip calls a ${state.aiPlan.intent}…`;
+    state.callout = `RIVAL SKIP: “${state.aiPlan.intent.toUpperCase()}!”`;
+    state.calloutTeam = 1; state.calloutTimer = 2.2;
     state.hint = 'Watch the line — you sweep your own stones, not theirs';
   }
 }
@@ -65,7 +77,7 @@ function throwStone(team, angle, power, curlDir) {
   state.active = stone;
   state.thrown[team]++;
   state.remaining[team] = MATCH.stonesPerEnd - state.thrown[team];
-  state.phase = 'slide';
+  state.phase = 'slide'; whoosh();
   state.message = team === 0 ? `${shotName(power)} away — sweep!` : `Rival delivers ${shotName(power).toLowerCase()}…`;
   state.hint = team === 0 ? 'Hold mouse or SPACE to sweep: straighter, longer' : 'Sweeping bends a stone less and carries it farther';
 }
@@ -77,7 +89,7 @@ function finishEnd() {
   state.endScores.push(row);
   state.phase = 'endDone';
   state.bannerTimer = 3.4;
-  chime(result.team === 0);
+  chime(result.team === 0); cheer(result.points >= 2);
   if (result.team === -1) state.message = 'Blank end — hammer stays';
   else state.message = `${TEAMS[result.team].name} scores ${result.points}`;
   state.hint = 'Closest stone to the button scores, then every nearer stone';
@@ -92,6 +104,14 @@ function finishMatch() {
   chime(a >= b);
 }
 function afterSlide() {
+  // Hog-line rule: a stone that stops short of the far hog line
+  // without touching another stone is removed from play.
+  const a = state.active;
+  if (a && !a.out && !a.hit && a.x < SHEET.houseX - SHEET.houseR - 6.6) {
+    a.out = true;
+    state.message = 'Hogged! Stone removed — it never crossed the hog line';
+    spawnParticles(a.x, a.y, 16, 'rgba(200,60,70,.9)');
+  }
   state.active = null;
   state.turn = 1 - state.turn;
   // Skip a team that has thrown all its stones (hammer order keeps parity,
@@ -132,6 +152,11 @@ window.addEventListener('keydown', (event) => {
   if (key === 'q') state.curlDir = -1;
   if (key === 'e') state.curlDir = 1;
   if (key === 'r' && (state.phase === 'matchDone' || state.phase === 'title')) resetMatch();
+  const diff = DIFFICULTIES.findIndex((d) => d.key === key);
+  if (diff >= 0 && (state.phase === 'title' || state.phase === 'matchDone')) {
+    state.difficulty = diff;
+    state.difficultyLabel = `${DIFFICULTIES[diff].label} · ${DIFFICULTIES[diff].note}`;
+  }
   if (key === ' ' && state.phase === 'aim') { state.phase = 'charge'; state.chargeDir = 1; event.preventDefault(); }
   if ((key === 'arrowup' || key === 'w')) state.aimY = Math.max(-10, state.aimY - 0.35);
   if ((key === 'arrowdown' || key === 's')) state.aimY = Math.min(10, state.aimY + 0.35);
@@ -158,7 +183,10 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 function tick(dt) {
-  if (state.frozen) return; // deterministic screenshot scenes hold still
+  if (state.frozen) return;
+  if (state.calloutTimer > 0) { state.calloutTimer -= dt; if (state.calloutTimer <= 0) state.callout = ''; }
+  for (const pt of state.particles) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vx *= 0.94; pt.vy *= 0.94; pt.life -= dt; }
+  state.particles = state.particles.filter((pt) => pt.life > 0); // deterministic screenshot scenes hold still
   if (state.phase === 'charge') {
     state.power01 += state.chargeDir * dt * 0.85;
     if (state.power01 > 1) { state.power01 = 1; state.chargeDir = -1; }
@@ -180,8 +208,19 @@ function tick(dt) {
     }
     setSweep(state.sweeping && anyMoving(state.stones));
     setRumble(state.active ? speedOf(state.active) * 0.006 : 0);
+    if (state.active && anyMoving(state.stones)) {
+      const sp = speedOf(state.active);
+      if (sp > 4) spawnParticles(state.active.x - 0.8, state.active.y, state.sweeping ? 3 : 1,
+        state.sweeping ? 'rgba(255,255,255,.95)' : 'rgba(210,235,250,.8)', 1.1, 2.2);
+    }
     for (const event of stepStones(state.stones, dt, state.sweeping)) {
-      if (event.type === 'hit') clack(event.power);
+      if (event.type === 'hit') { clack(event.power); spawnParticles(event.x, event.y, 14, 'rgba(255,240,200,.95)', 2.2, 2.8); }
+      if (event.type === 'seam') {
+        seamPing();
+        spawnParticles(event.x, event.y, 18, 'rgba(130,235,255,.95)', 1.8, 3);
+        state.callout = '✦ ACROSS THE FROSTLINE — line nudged!';
+        state.calloutTeam = event.stone.team; state.calloutTimer = 1.6;
+      }
     }
     if (!anyMoving(state.stones)) afterSlide();
   }
@@ -196,8 +235,8 @@ function tick(dt) {
 
 // ---- drawing -------------------------------------------------------------
 function draw() {
-  drawArena(g);
-  drawIce(g);
+  drawArena(g, state.time);
+  drawIce(g, state.time);
   const shotRock = scoreEnd(state.stones).shotRock;
   for (const stone of state.stones) {
     if (!stone.out) drawBrushTrail(g, stone, stone === state.active && state.sweeping, state.time);
@@ -206,25 +245,32 @@ function draw() {
     const power = PHYSICS.minPower + state.power01 * (PHYSICS.maxPower - PHYSICS.minPower);
     const angle = Math.atan2(state.aimY, SHEET.houseX - SHEET.hackX);
     const guide = simulateShot(state.stones, 0, angle, power, state.curlDir);
-    drawAimGuide(g, guide.path, state.curlDir);
+    drawAimGuide(g, guide.path, state.curlDir, state.time);
     const preview = makeStone(0, SHEET.hackX, 0);
-    drawStone(g, preview);
-    drawPowerMeter(g, state.power01, shotName(power).replace(' weight', ''));
+    drawStone(g, preview, false, state.time);
+    drawPowerMeter(g, state.power01, shotName(power).replace(' weight', ''), state.time);
   }
   for (const stone of state.stones) {
     if (stone.out) continue;
     const isShot = shotRock && Math.abs(Math.hypot(stone.x - SHEET.houseX, stone.y) - shotRock.d) < 0.01
       && stone.team === shotRock.team;
-    drawStone(g, stone, isShot);
+    drawStone(g, stone, isShot, state.time);
+  }
+  drawParticles(g, state.particles);
+  if (state.phase === 'slide' && state.active && state.active.team === 0) {
+    drawSweepMeter(g, state.sweeping, Math.min(1, speedOf(state.active) / 20));
   }
   drawTopBar(g, state);
   drawScoreboard(g, state);
+  if (state.callout) drawCallout(g, state.callout, state.calloutTeam);
   if (state.phase === 'title') {
     drawBanner(g, 'FROSTLINE CURLING', [
       'Four ends against the rival skip. Six stones each, hammer throws last.',
       'Aim with the mouse, hold to set the weight, release to deliver.',
       'Q / E sets the curl. Hold mouse or SPACE while it slides to sweep.',
-      'Closest to the button scores. Click to play.',
+      '✦ Cross the glowing Frostline seam and your line gets nudged — sweep to tame it.',
+      'Closest to the button scores. Difficulty: 1 Club · 2 Provincial · 3 Championship.',
+      'Click to play.',
     ]);
   }
   if (state.phase === 'endDone' && state.endResult) {
@@ -257,18 +303,22 @@ function setupShot(name) {
     place(1, 64.6, 1.1, 0.6); place(0, 63.2, -1.8, 2.1); place(1, 66.4, -2.6, 1.2);
     place(0, 61.4, 2.9, 0.3); place(1, 59.8, -0.6, 2.8); place(0, 68.1, 1.9, 1.7);
     place(0, 54.5, -2.2, 0.9); // guard
-    const sliding = place(0, name === 'sweep' ? 52 : 44, 1.6, 0.4);
+    const sliding = place(0, 53.5, 1.6, 0.4);
     sliding.moving = true; sliding.vx = 8; sliding.vy = -0.4; sliding.spin = 1;
     for (let i = 0; i < 46; i++) sliding.trail.push([sliding.x - i * 0.62, 1.6 + Math.sin(i / 7) * 0.35 + i * 0.012]);
     state.active = sliding; state.sweeping = true; state.phase = 'slide';
     state.thrown = [4, 4]; state.remaining = [2, 2];
     state.message = 'Draw weight away — sweep!';
+    state.callout = '✦ ACROSS THE FROSTLINE — line nudged!'; state.calloutTeam = 0;
+    for (let i = 0; i < 42; i++) spawnParticles(sliding.x - rng() * 7, sliding.y + (rng() - 0.5) * 2.4, 1, 'rgba(255,255,255,.95)', 0.4, 2.6);
+    spawnParticles(50.5, 1.2, 22, 'rgba(130,235,255,.95)', 1.6, 3.2);
     state.hint = 'Hold mouse or SPACE to sweep: straighter, longer';
   } else if (name === 'play') {
     place(1, 64.9, -0.8, 1.1); place(0, 62.6, 2.2, 0.2); place(1, 60.9, -3.1, 2.4);
     place(0, 56.8, 0.9, 1.9);
     state.thrown = [2, 2]; state.remaining = [4, 4];
     state.aimY = -1.6; state.curlDir = 1; state.power01 = 0.44;
+    state.callout = 'YOUR CALL: DRAW TO THE BUTTON'; state.calloutTeam = 0;
     state.message = 'Your stone: pick a line';
   } else if (name === 'end') {
     place(0, 64.2, 0.5, 0.7); place(0, 65.8, -1.6, 2.0); place(1, 67.6, 2.4, 1.3);

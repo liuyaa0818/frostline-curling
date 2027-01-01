@@ -17,11 +17,20 @@ export const TEAMS = [
   { id: 'ai', name: 'RIVAL', label: 'Amber', handle: '#f2a81d', dark: '#a86a08', glow: 'rgba(242,168,29,.35)' },
 ];
 export const MATCH = { ends: 4, stonesPerEnd: 6 };
+// The Frostline seam: a glowing frost crack wandering across the sheet
+// just short of the house. Crossing it nudges a stone sideways — read
+// the seam, sweep through it, or use it to bend around a guard.
+export const SEAM = { x: 50.5, amp: 1.7, wave: 0.55, nudge: 0.55 };
+export const DIFFICULTIES = [
+  { key: '1', label: 'CLUB', skill: 1.0, note: 'a friendly rival' },
+  { key: '2', label: 'PROVINCIAL', skill: 0.55, note: 'a sharp skip' },
+  { key: '3', label: 'CHAMPIONSHIP', skill: 0.28, note: 'near-flawless weight' },
+];
 export const PHYSICS = {
-  friction: 2.05,        // ice deceleration, world units / s^2
-  sweepFriction: 0.84,   // friction multiplier while sweeping
+  friction: 2.22,        // ice deceleration, world units / s^2
+  sweepFriction: 0.78,   // friction multiplier while sweeping
   curl: 0.34,            // lateral curl strength at low speed
-  sweepCurl: 0.38,       // curl multiplier while sweeping
+  sweepCurl: 0.3,       // curl multiplier while sweeping
   restitution: 0.94,     // stone-on-stone bounciness
   stopSpeed: 0.14,
   minPower: 11,        // delivery speed range
