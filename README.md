@@ -37,3 +37,5 @@ python3 -m http.server 8080 --directory game
 ```sh
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
+
+Built for the make.fun bounty: https://make.fun/bounty/best-curling-game-20261228-2125
