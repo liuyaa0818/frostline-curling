@@ -1,0 +1,16 @@
+/* Frostline Curling page shell: dark arena around a fixed 16:9 rink. */
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; background: #071521; }
+body {
+  display: grid; place-items: center; min-height: 100vh; overflow: hidden;
+  font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  background:
+    radial-gradient(1100px 520px at 50% -10%, #1d4e6e 0%, transparent 60%),
+    linear-gradient(180deg, #0a2236, #050f1a);
+}
+#stage { width: min(100vw, calc(100vh * 16 / 9)); aspect-ratio: 16 / 9; }
+#rink {
+  display: block; width: 100%; height: 100%; cursor: crosshair;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, .55);
+}
+</style>
