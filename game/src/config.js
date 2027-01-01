@@ -28,7 +28,7 @@ export const DIFFICULTIES = [
 ];
 export const PHYSICS = {
   friction: 2.22,        // ice deceleration, world units / s^2
-  sweepFriction: 0.78,   // friction multiplier while sweeping
+  sweepFriction: 0.88,   // friction multiplier while sweeping
   curl: 0.34,            // lateral curl strength at low speed
   sweepCurl: 0.3,       // curl multiplier while sweeping
   restitution: 0.94,     // stone-on-stone bounciness
